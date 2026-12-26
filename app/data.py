@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sys
+import threading
 from pathlib import Path
 
 import duckdb
@@ -14,7 +15,9 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from src.config import DB_PATH, OUTPUT_DIR, REPORTS_DIR  # noqa: E402
+from src.config import DB_PATH, OUTPUT_DIR, RAW_DATA_DIR, SQL_DIR  # noqa: E402
+
+_INIT_LOCK = threading.Lock()
 
 
 def inr(value: float, decimals: int = 2) -> str:
@@ -34,13 +37,70 @@ def inr_compact(value: float) -> str:
     return f"{sign}₹{v:,.0f}"
 
 
-@st.cache_resource(max_entries=1)
+def ensure_warehouse() -> Path:
+    """Ensure the DuckDB warehouse exists, building it from untouched source data if missing."""
+    if DB_PATH.is_file():
+        return DB_PATH
+
+    with _INIT_LOCK:
+        # Re-check inside lock so concurrent cold-start sessions only build once.
+        if DB_PATH.is_file():
+            return DB_PATH
+
+        missing: list[str] = []
+        if not RAW_DATA_DIR.is_dir():
+            missing.append(f"Raw dataset directory: {RAW_DATA_DIR}")
+        if not SQL_DIR.is_dir():
+            missing.append(f"SQL scripts directory: {SQL_DIR}")
+        if missing:
+            raise FileNotFoundError(
+                "Cannot initialize DuckDB warehouse because required files are missing:\n- "
+                + "\n- ".join(missing)
+            )
+
+        from src.pipeline import build_warehouse
+
+        existed_before = DB_PATH.exists()
+        try:
+            with st.spinner(
+                "Building DuckDB warehouse from source dataset (first run only)..."
+            ):
+                build_warehouse(DB_PATH)
+        except Exception as exc:
+            # Remove partial database file if this build attempt failed midway.
+            if not existed_before and DB_PATH.exists():
+                try:
+                    DB_PATH.unlink()
+                except OSError:
+                    pass
+            raise RuntimeError(
+                f"Failed to build DuckDB warehouse at {DB_PATH} from {RAW_DATA_DIR}: {exc}"
+            ) from exc
+
+        if not DB_PATH.is_file():
+            raise FileNotFoundError(
+                f"Warehouse build completed without creating expected database file: {DB_PATH}"
+            )
+    return DB_PATH
+
+
+@st.cache_resource(max_entries=1, show_spinner=False)
+def _open_readonly_connection(db_path_str: str) -> duckdb.DuckDBPyConnection:
+    return duckdb.connect(db_path_str, read_only=True)
+
+
 def get_connection() -> duckdb.DuckDBPyConnection:
-    if not DB_PATH.exists():
-        raise FileNotFoundError(
-            f"DuckDB warehouse not found at {DB_PATH}. Run `python -m src.pipeline` first."
+    try:
+        db_file = ensure_warehouse()
+        return _open_readonly_connection(str(db_file))
+    except Exception as exc:
+        st.error(
+            f"**DuckDB warehouse initialization failed:** {exc}\n\n"
+            "Verify that `1797833337810-zippto_night_owl_v1.1/` and `sql/` are present in the "
+            "repository, or run `python -m src.pipeline` locally to verify the build.",
+            icon=":material/error:",
         )
-    return duckdb.connect(str(DB_PATH), read_only=True)
+        raise
 
 
 @st.cache_data(ttl="1h")

@@ -173,7 +173,7 @@ def validate_warehouse(con: duckdb.DuckDBPyConnection) -> dict:
 
 def build_warehouse(db_path: Path = DB_PATH) -> dict:
     """Build and validate the DuckDB warehouse end-to-end."""
-    PROCESSED_DIR.mkdir(parents=True, exist_ok=True)
+    db_path.parent.mkdir(parents=True, exist_ok=True)
     con = duckdb.connect(str(db_path))
     try:
         _load_raw_tables(con)
