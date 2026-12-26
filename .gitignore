@@ -1,0 +1,46 @@
+# Python virtual environments
+.venv/
+venv/
+env/
+
+# Python bytecode & caches
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Testing, typing & linting caches
+.pytest_cache/
+.coverage
+htmlcov/
+.mypy_cache/
+.ruff_cache/
+
+# Jupyter Notebook checkpoints
+.ipynb_checkpoints/
+
+# Secrets, credentials & environment files
+.env
+.env.*
+!.env.example
+.streamlit/secrets.toml
+credentials.toml
+*.pem
+*.key
+
+# Generated DuckDB warehouse (rebuilt cleanly via `python -m src.pipeline`)
+data/processed/*.duckdb
+data/processed/*.duckdb.wal
+data/processed/*.tmp
+
+# Duplicate raw zip archive (extracted folder 1797833337810-zippto_night_owl_v1.1/ IS kept)
+1797833337810-zippto_night_owl_v1.1.zip
+
+# Temporary files, logs & OS/editor artifacts
+*.log
+tmp/
+temp/
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
